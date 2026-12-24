@@ -323,6 +323,23 @@ class TestRouterConfigValidation:
             # Should create router instance via from_args
             router_mod.from_args.assert_called_once()
 
+    def test_consistent_hashing_min_load_config(self):
+        """Test that the consistent hashing min_load options reach the Rust router."""
+        from sglang_router.router import Router
+
+        args = RouterArgs(
+            worker_urls=["http://worker1:8000", "http://worker2:8000"],
+            policy="consistent_hashing",
+            assignment_mode="min_load",
+            consistent_hashing_load_factor=1.05,
+            max_idle_secs=0,
+            allow_requests_without_routing_key=True,
+        )
+
+        # The Rust constructor rejects arguments it does not know
+        router = Router.from_args(args)
+        assert router._router is not None
+
     def test_policy_enum_conversion(self):
         """Test policy string to enum conversion."""
         # Test all valid policy conversions

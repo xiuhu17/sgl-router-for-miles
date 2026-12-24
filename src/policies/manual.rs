@@ -293,7 +293,7 @@ where
     }
 }
 
-fn min_load_select(workers: &[Arc<dyn Worker>], healthy_indices: &[usize]) -> usize {
+pub(super) fn min_load_select(workers: &[Arc<dyn Worker>], healthy_indices: &[usize]) -> usize {
     select_min_by(healthy_indices, |idx| workers[idx].load())
 }
 

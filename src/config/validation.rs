@@ -147,10 +147,16 @@ impl ConfigValidator {
 
     fn validate_policy(policy: &PolicyConfig) -> ConfigResult<()> {
         match policy {
-            PolicyConfig::Random
-            | PolicyConfig::RoundRobin
-            | PolicyConfig::Manual { .. }
-            | PolicyConfig::ConsistentHashing => {}
+            PolicyConfig::Random | PolicyConfig::RoundRobin | PolicyConfig::Manual { .. } => {}
+            PolicyConfig::ConsistentHashing { load_factor, .. } => {
+                if *load_factor < 1.0 {
+                    return Err(ConfigError::InvalidValue {
+                        field: "load_factor".to_string(),
+                        value: load_factor.to_string(),
+                        reason: "Must be >= 1.0".to_string(),
+                    });
+                }
+            }
             PolicyConfig::CacheAware {
                 cache_threshold,
                 balance_abs_threshold: _,
@@ -717,6 +723,31 @@ mod tests {
         );
 
         assert!(ConfigValidator::validate(&config).is_err());
+    }
+
+    #[test]
+    fn test_validate_consistent_hashing_load_factor() {
+        let config_with_load_factor = |load_factor: f64| {
+            RouterConfig::new(
+                RoutingMode::Regular {
+                    worker_urls: vec![
+                        "http://worker1:8000".to_string(),
+                        "http://worker2:8000".to_string(),
+                    ],
+                },
+                PolicyConfig::ConsistentHashing {
+                    assignment_mode: ManualAssignmentMode::MinLoad,
+                    load_factor,
+                    eviction_interval_secs: 60,
+                    max_idle_secs: 0,
+                },
+            )
+        };
+
+        assert!(ConfigValidator::validate(&config_with_load_factor(1.0)).is_ok());
+        assert!(ConfigValidator::validate(&config_with_load_factor(1.25)).is_ok());
+        // Invalid: < 1.0
+        assert!(ConfigValidator::validate(&config_with_load_factor(0.9)).is_err());
     }
 
     #[test]

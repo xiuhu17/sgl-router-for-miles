@@ -438,8 +438,25 @@ pub enum PolicyConfig {
     /// - X-SMG-Target-Worker: Direct routing to a specific worker by URL
     /// - X-SMG-Routing-Key: Consistent hash routing for session affinity
     /// - Provides O(log n) lookup with minimal redistribution (~1/N keys) on topology change
+    /// - `assignment_mode: min_load` records each routing key's worker: a new key takes its
+    ///   ring target unless it is overloaded (load > avg * load_factor), then the least loaded
+    ///   worker; requests without a routing key go to the least loaded worker
     #[serde(rename = "consistent_hashing")]
-    ConsistentHashing,
+    ConsistentHashing {
+        /// Assignment mode for new routing keys (default: random = stateless ring)
+        #[serde(default)]
+        assignment_mode: ManualAssignmentMode,
+        /// `min_load` only: load factor threshold - leave the ring target if load > avg * factor (default: 1.25)
+        #[serde(default = "default_load_factor")]
+        load_factor: f64,
+        /// `min_load` only: interval between TTL eviction cycles (seconds, default: 60)
+        #[serde(default = "default_manual_eviction_interval_secs")]
+        eviction_interval_secs: u64,
+        /// `min_load` only: maximum idle time before a recorded key is dropped
+        /// (seconds, default: 14400 = 4 hours, 0 = never)
+        #[serde(default = "default_manual_max_idle_secs")]
+        max_idle_secs: u64,
+    },
 
     /// Prefix hash policy for KV cache-aware load balancing.
     /// A lightweight alternative to cache_aware radix tree.
@@ -483,7 +500,7 @@ impl PolicyConfig {
             PolicyConfig::PowerOfTwo { .. } => "power_of_two",
             PolicyConfig::Bucket { .. } => "bucket",
             PolicyConfig::Manual { .. } => "manual",
-            PolicyConfig::ConsistentHashing => "consistent_hashing",
+            PolicyConfig::ConsistentHashing { .. } => "consistent_hashing",
             PolicyConfig::PrefixHash { .. } => "prefix_hash",
         }
     }
@@ -1006,6 +1023,46 @@ mod tests {
                 assert_eq!(bucket_adjust_interval_secs, 5);
             }
             _ => panic!("Expected Bucket"),
+        }
+    }
+
+    #[test]
+    fn test_consistent_hashing_parameters() {
+        // A config without the new fields is the stateless ring
+        let policy: PolicyConfig =
+            serde_json::from_str(r#"{"type":"consistent_hashing"}"#).unwrap();
+        assert_eq!(policy.name(), "consistent_hashing");
+        match policy {
+            PolicyConfig::ConsistentHashing {
+                assignment_mode,
+                load_factor,
+                eviction_interval_secs,
+                max_idle_secs,
+            } => {
+                assert_eq!(assignment_mode, ManualAssignmentMode::Random);
+                assert!((load_factor - 1.25).abs() < 0.0001);
+                assert_eq!(eviction_interval_secs, 60);
+                assert_eq!(max_idle_secs, 4 * 3600);
+            }
+            _ => panic!("Expected ConsistentHashing"),
+        }
+
+        let policy: PolicyConfig = serde_json::from_str(
+            r#"{"type":"consistent_hashing","assignment_mode":"min_load","load_factor":1.05,"max_idle_secs":0}"#,
+        )
+        .unwrap();
+        match policy {
+            PolicyConfig::ConsistentHashing {
+                assignment_mode,
+                load_factor,
+                max_idle_secs,
+                ..
+            } => {
+                assert_eq!(assignment_mode, ManualAssignmentMode::MinLoad);
+                assert!((load_factor - 1.05).abs() < 0.0001);
+                assert_eq!(max_idle_secs, 0);
+            }
+            _ => panic!("Expected ConsistentHashing"),
         }
     }
 

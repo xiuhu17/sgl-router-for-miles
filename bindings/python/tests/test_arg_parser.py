@@ -547,6 +547,34 @@ class TestParseRouterArgs:
         assert router_args.cb_window_duration_secs == 60
         assert router_args.disable_circuit_breaker is True
 
+    def test_parse_consistent_hashing_min_load_args(self):
+        """Test parsing consistent hashing min_load arguments."""
+        args = [
+            "--policy",
+            "consistent_hashing",
+            "--assignment-mode",
+            "min_load",
+            "--consistent-hashing-load-factor",
+            "1.05",
+            "--max-idle-secs",
+            "0",
+            "--allow-requests-without-routing-key",
+        ]
+
+        router_args = parse_router_args(args)
+
+        assert router_args.policy == "consistent_hashing"
+        assert router_args.assignment_mode == "min_load"
+        assert router_args.consistent_hashing_load_factor == 1.05
+        assert router_args.max_idle_secs == 0
+        assert router_args.allow_requests_without_routing_key is True
+
+        # Without --assignment-mode consistent hashing stays stateless
+        router_args = parse_router_args(["--policy", "consistent_hashing"])
+
+        assert router_args.assignment_mode == "random"
+        assert router_args.consistent_hashing_load_factor == 1.25
+
     def test_parse_rate_limiting_args(self):
         """Test parsing rate limiting arguments."""
         args = [

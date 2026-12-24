@@ -38,6 +38,7 @@ class RouterArgs:
     max_tree_size: int = 2**26
     max_idle_secs: int = 4 * 3600
     assignment_mode: str = "random"  # Mode for manual policy new routing key assignment
+    consistent_hashing_load_factor: float = 1.25  # consistent_hashing with min_load: overload threshold
     max_payload_size: int = 512 * 1024 * 1024  # 512MB default for large batches
     bucket_adjust_interval_secs: int = 5
     dp_aware: bool = False
@@ -331,14 +332,22 @@ class RouterArgs:
             f"--{prefix}max-idle-secs",
             type=int,
             default=RouterArgs.max_idle_secs,
-            help="Maximum idle time in seconds before eviction (for manual policy)",
+            help="Maximum idle time in seconds before eviction (for manual policy, and for consistent_hashing with --assignment-mode min_load; 0 disables eviction)",
         )
         routing_group.add_argument(
             f"--{prefix}assignment-mode",
             type=str,
             default=RouterArgs.assignment_mode,
             choices=["random", "min_load", "min_group"],
-            help="Mode for assigning new routing keys in manual policy: random (default), min_load (worker with fewest requests), min_group (worker with fewest routing keys)",
+            help="Mode for assigning new routing keys in manual policy: random (default), min_load (worker with fewest requests), min_group (worker with fewest routing keys). "
+            "With consistent_hashing, min_load records each routing key's worker: a new key takes its hash-ring worker unless it is overloaded, then the worker with fewest requests; "
+            "requests without a routing key go to the worker with fewest requests. Other modes keep consistent_hashing stateless",
+        )
+        routing_group.add_argument(
+            f"--{prefix}consistent-hashing-load-factor",
+            type=float,
+            default=RouterArgs.consistent_hashing_load_factor,
+            help="For consistent_hashing with --assignment-mode min_load: a new routing key leaves its hash-ring worker when that worker's running requests exceed the average over healthy workers times this factor (>= 1.0)",
         )
         routing_group.add_argument(
             f"--{prefix}max-payload-size",

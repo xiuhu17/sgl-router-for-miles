@@ -104,6 +104,28 @@ impl TestRouterConfig {
         Self::manual_with_mode(port, ManualAssignmentMode::MinGroup)
     }
 
+    /// Create a consistent hashing config with min_load assignment mode
+    pub fn consistent_hashing_min_load(port: u16, load_factor: f64) -> RouterConfig {
+        RouterConfig::builder()
+            .regular_mode(vec![])
+            .policy(PolicyConfig::ConsistentHashing {
+                assignment_mode: ManualAssignmentMode::MinLoad,
+                load_factor,
+                eviction_interval_secs: 60,
+                max_idle_secs: 0,
+            })
+            .allow_requests_without_routing_key(true)
+            .host(defaults::HOST)
+            .port(port)
+            .max_payload_size(defaults::MAX_PAYLOAD_SIZE)
+            .request_timeout_secs(defaults::REQUEST_TIMEOUT_SECS)
+            .worker_startup_timeout_secs(defaults::WORKER_STARTUP_TIMEOUT_SECS)
+            .worker_startup_check_interval_secs(defaults::WORKER_STARTUP_CHECK_INTERVAL_SECS)
+            .max_concurrent_requests(defaults::MAX_CONCURRENT_REQUESTS)
+            .queue_timeout_secs(defaults::QUEUE_TIMEOUT_SECS)
+            .build_unchecked()
+    }
+
     /// Create a manual routing config with specified assignment mode
     pub fn manual_with_mode(port: u16, assignment_mode: ManualAssignmentMode) -> RouterConfig {
         RouterConfig::builder()

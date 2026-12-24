@@ -349,6 +349,7 @@ struct Router {
     max_tree_size: usize,
     max_idle_secs: u64,
     assignment_mode: String,
+    consistent_hashing_load_factor: f64,
     max_payload_size: usize,
     dp_aware: bool,
     api_key: Option<String>,
@@ -439,6 +440,13 @@ impl Router {
             DiscoveryConfig, MetricsConfig, PolicyConfig as ConfigPolicyConfig, RoutingMode,
         };
 
+        let assignment_mode = match self.assignment_mode.as_str() {
+            "random" => config::ManualAssignmentMode::Random,
+            "min_load" => config::ManualAssignmentMode::MinLoad,
+            "min_group" => config::ManualAssignmentMode::MinGroup,
+            other => panic!("Unknown assignment mode: {}", other),
+        };
+
         let convert_policy = |policy: &PolicyType| -> ConfigPolicyConfig {
             match policy {
                 PolicyType::Random => ConfigPolicyConfig::Random,
@@ -461,14 +469,14 @@ impl Router {
                 PolicyType::Manual => ConfigPolicyConfig::Manual {
                     eviction_interval_secs: self.eviction_interval_secs,
                     max_idle_secs: self.max_idle_secs,
-                    assignment_mode: match self.assignment_mode.as_str() {
-                        "random" => config::ManualAssignmentMode::Random,
-                        "min_load" => config::ManualAssignmentMode::MinLoad,
-                        "min_group" => config::ManualAssignmentMode::MinGroup,
-                        other => panic!("Unknown assignment mode: {}", other),
-                    },
+                    assignment_mode,
                 },
-                PolicyType::ConsistentHashing => ConfigPolicyConfig::ConsistentHashing,
+                PolicyType::ConsistentHashing => ConfigPolicyConfig::ConsistentHashing {
+                    assignment_mode,
+                    load_factor: self.consistent_hashing_load_factor,
+                    eviction_interval_secs: self.eviction_interval_secs,
+                    max_idle_secs: self.max_idle_secs,
+                },
                 PolicyType::PrefixHash => ConfigPolicyConfig::PrefixHash {
                     prefix_token_count: 256,
                     load_factor: 1.25,
@@ -655,6 +663,7 @@ impl Router {
         max_tree_size = 2usize.pow(26),
         max_idle_secs = 14400,
         assignment_mode = String::from("random"),
+        consistent_hashing_load_factor = 1.25,
         max_payload_size = 512 * 1024 * 1024,
         dp_aware = false,
         api_key = None,
@@ -743,6 +752,7 @@ impl Router {
         max_tree_size: usize,
         max_idle_secs: u64,
         assignment_mode: String,
+        consistent_hashing_load_factor: f64,
         max_payload_size: usize,
         dp_aware: bool,
         api_key: Option<String>,
@@ -844,6 +854,7 @@ impl Router {
             max_tree_size,
             max_idle_secs,
             assignment_mode,
+            consistent_hashing_load_factor,
             max_payload_size,
             dp_aware,
             api_key,

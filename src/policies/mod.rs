@@ -24,7 +24,7 @@ pub mod tree;
 pub(crate) mod utils;
 pub use bucket::BucketPolicy;
 pub use cache_aware::CacheAwarePolicy;
-pub use consistent_hashing::ConsistentHashingPolicy;
+pub use consistent_hashing::{ConsistentHashingConfig, ConsistentHashingPolicy};
 pub use factory::PolicyFactory;
 pub use manual::{ManualConfig, ManualPolicy};
 pub use power_of_two::PowerOfTwoPolicy;
@@ -68,6 +68,11 @@ pub trait LoadBalancingPolicy: Send + Sync + Debug {
     /// Check if this policy needs request text for routing decisions
     fn needs_request_text(&self) -> bool {
         false // Default: most policies don't need request text
+    }
+
+    /// Check if this policy reads `Worker::load()`, so every request must be counted on its worker
+    fn needs_load_tracking(&self) -> bool {
+        false // Default: most policies don't route by load
     }
 
     /// Update worker load information

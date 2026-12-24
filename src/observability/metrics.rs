@@ -245,6 +245,18 @@ pub(crate) fn init_metrics() {
         "smg_manual_policy_cache_entries",
         "Number of routing entries in manual policy cache"
     );
+    describe_gauge!(
+        "smg_consistent_hashing_policy_cache_entries",
+        "Number of routing keys recorded by consistent hashing policy in min_load mode"
+    );
+    describe_gauge!(
+        "smg_consistent_hashing_policy_assigned_keys",
+        "Recorded routing keys per worker for consistent hashing policy in min_load mode"
+    );
+    describe_counter!(
+        "smg_consistent_hashing_policy_evicted_total",
+        "Routing keys dropped after max_idle_secs by consistent hashing policy in min_load mode"
+    );
 
     // Layer 3: Worker resilience metrics (circuit breaker)
     describe_gauge!(
@@ -898,6 +910,26 @@ impl Metrics {
             "branch" => branch
         )
         .increment(1);
+    }
+
+    /// Set consistent hashing policy (min_load mode) recorded routing keys count
+    pub fn set_consistent_hashing_policy_cache_entries(count: usize) {
+        gauge!("smg_consistent_hashing_policy_cache_entries").set(count as f64);
+    }
+
+    /// Set consistent hashing policy (min_load mode) recorded routing keys per worker
+    pub fn set_consistent_hashing_policy_assigned_keys(worker: &str, count: usize) {
+        let worker_interned = intern_string(worker);
+        gauge!(
+            "smg_consistent_hashing_policy_assigned_keys",
+            "worker" => worker_interned
+        )
+        .set(count as f64);
+    }
+
+    /// Record routing keys dropped after max_idle_secs by consistent hashing policy (min_load mode)
+    pub fn record_consistent_hashing_policy_evictions(count: usize) {
+        counter!("smg_consistent_hashing_policy_evicted_total").increment(count as u64);
     }
 
     /// Record prefix hash policy execution branch for routing decisions
