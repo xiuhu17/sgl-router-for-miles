@@ -82,7 +82,9 @@ mod manual_routing_tests {
     /// Test random fallback when no routing key header is provided
     #[tokio::test]
     async fn test_manual_routing_without_header() {
-        let config = TestRouterConfig::manual(3701);
+        // Requests without a routing key are rejected unless the router opts in
+        let mut config = TestRouterConfig::manual(3701);
+        config.allow_requests_without_routing_key = true;
 
         let ctx =
             AppTestContext::new_with_config(config, TestWorkerConfig::healthy_workers(19702, 2))
