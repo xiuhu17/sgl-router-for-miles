@@ -668,8 +668,15 @@ impl BasicWorker {
     }
 
     fn update_running_requests_metrics(&self) {
-        let load = self.load();
-        Metrics::set_worker_requests_active(self.url(), load);
+        // Requests start and end concurrently: write again until the gauge holds the load
+        // that is current after the write, or a stale value could be the last one written.
+        loop {
+            let load = self.load();
+            Metrics::set_worker_requests_active(self.url(), load);
+            if self.load() == load {
+                break;
+            }
+        }
     }
 }
 
@@ -1652,6 +1659,47 @@ mod tests {
         // Health check should fail since there's no actual server
         let result = worker.check_health_async().await;
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_requests_active_gauge_matches_load_after_concurrent_changes() {
+        use std::sync::Barrier;
+
+        use metrics_exporter_prometheus::PrometheusBuilder;
+
+        use crate::core::BasicWorkerBuilder;
+
+        const THREADS: usize = 8;
+        let recorder = PrometheusBuilder::new().build_recorder();
+        let handle = recorder.handle();
+        let worker = BasicWorkerBuilder::new("http://gauge:8080")
+            .worker_type(WorkerType::Regular)
+            .build();
+
+        for round in 1..=500 {
+            let barrier = Barrier::new(THREADS);
+            thread::scope(|scope| {
+                for _ in 0..THREADS {
+                    scope.spawn(|| {
+                        metrics::with_local_recorder(&recorder, || {
+                            barrier.wait();
+                            worker.increment_load();
+                        });
+                    });
+                }
+            });
+
+            let expected = format!(
+                "smg_worker_requests_active{{worker=\"http://gauge:8080\"}} {}\n",
+                round * THREADS
+            );
+            assert_eq!(worker.load(), round * THREADS);
+            assert!(
+                handle.render().contains(&expected),
+                "round {round}: {}",
+                handle.render()
+            );
+        }
     }
 
     #[test]
