@@ -1077,13 +1077,13 @@ pub async fn startup(config: ServerConfig) -> Result<(), Box<dyn std::error::Err
             .await
             .map_err(|e| format!("Failed to create TLS config: {}", e))?;
 
-        axum_server::bind_rustls(addr, tls_config)
+        axum_server::tls_rustls::from_tcp_rustls(bind_listener(addr)?, tls_config)?
             .handle(handle)
             .serve(app.into_make_service())
             .await
             .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
     } else {
-        axum_server::bind(addr)
+        axum_server::from_tcp(bind_listener(addr)?)?
             .handle(handle)
             .serve(app.into_make_service())
             .await
@@ -1094,6 +1094,24 @@ pub async fn startup(config: ServerConfig) -> Result<(), Box<dyn std::error::Err
     // No need to manually shutdown here
 
     Ok(())
+}
+
+/// The listen backlog asked of the kernel, which caps it at `net.core.somaxconn`.
+const LISTEN_BACKLOG: u32 = 65_535;
+
+/// Binds the address the router serves on.
+///
+/// `axum_server::bind` listens with a backlog of 128: the connections of a few thousand clients
+/// arriving together overflow it, and the kernel drops what does not fit.
+fn bind_listener(addr: std::net::SocketAddr) -> std::io::Result<std::net::TcpListener> {
+    let socket = if addr.is_ipv4() {
+        tokio::net::TcpSocket::new_v4()?
+    } else {
+        tokio::net::TcpSocket::new_v6()?
+    };
+    socket.set_reuseaddr(true)?;
+    socket.bind(addr)?;
+    socket.listen(LISTEN_BACKLOG)?.into_std()
 }
 
 async fn shutdown_signal() {
