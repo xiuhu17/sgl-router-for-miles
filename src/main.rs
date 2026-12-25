@@ -294,9 +294,9 @@ struct CliArgs {
     #[arg(long, default_value_t = 180, help_heading = "Request Handling")]
     shutdown_grace_period_secs: u64,
 
-    /// Backlog the router listens with, which the kernel caps at net.core.somaxconn. Unless this
-    /// is given the backlog is the HTTP server library's (128), which the connections of a few
-    /// thousand clients arriving together overflow
+    /// Backlog the router listens with, at least 1, which the kernel caps at net.core.somaxconn.
+    /// Unless this is given the backlog is the HTTP server library's (128), which the connections
+    /// of a few thousand clients arriving together overflow
     #[arg(long, help_heading = "Request Handling")]
     listen_backlog: Option<u32>,
 
@@ -1287,5 +1287,17 @@ mod tests {
             Some(4096)
         );
         assert!(Cli::try_parse_from(["sglang-router", "--listen-backlog", "-1"]).is_err());
+    }
+
+    #[tokio::test]
+    async fn test_listen_backlog_of_zero_is_refused_at_startup() {
+        let startup = server::startup(server_config(&["--listen-backlog", "0"]));
+        let error = tokio::time::timeout(std::time::Duration::from_secs(10), startup)
+            .await
+            .expect("the router went on to start")
+            .unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("listen_backlog must be at least 1"));
     }
 }

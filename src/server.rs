@@ -528,8 +528,8 @@ pub struct ServerConfig {
     pub request_timeout_secs: u64,
     pub request_id_headers: Option<Vec<String>>,
     pub shutdown_grace_period_secs: u64,
-    /// Backlog to listen with, which the kernel caps at `net.core.somaxconn`. `None` leaves the
-    /// listening socket to `axum_server::bind`, whose backlog is not ours to choose.
+    /// Backlog to listen with, at least 1, which the kernel caps at `net.core.somaxconn`. `None`
+    /// leaves the listening socket to `axum_server::bind`, whose backlog is not ours to choose.
     pub listen_backlog: Option<u32>,
     /// Control plane authentication configuration
     pub control_plane_auth: Option<crate::auth::ControlPlaneAuthConfig>,
@@ -698,6 +698,14 @@ pub fn build_app(
 
 pub async fn startup(config: ServerConfig) -> Result<(), Box<dyn std::error::Error>> {
     static LOGGING_INITIALIZED: AtomicBool = AtomicBool::new(false);
+
+    if config.listen_backlog == Some(0) {
+        return Err(
+            "listen_backlog must be at least 1: to listen with the default backlog of 128, \
+             leave --listen-backlog out"
+                .into(),
+        );
+    }
 
     if let Some(trace_config) = &config.router_config.trace_config {
         otel_trace::otel_tracing_init(

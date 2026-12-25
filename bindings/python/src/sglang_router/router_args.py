@@ -517,7 +517,7 @@ class RouterArgs:
             f"--{prefix}listen-backlog",
             type=int,
             default=RouterArgs.listen_backlog,
-            help="Backlog the router listens with, which the kernel caps at net.core.somaxconn. Unless this is given the backlog is the HTTP server library's (128), which the connections of a few thousand clients arriving together overflow",
+            help="Backlog the router listens with, at least 1, which the kernel caps at net.core.somaxconn. Unless this is given the backlog is the HTTP server library's (128), which the connections of a few thousand clients arriving together overflow",
         )
         request_group.add_argument(
             f"--{prefix}cors-allowed-origins",
