@@ -212,13 +212,19 @@ impl Router {
     ) -> Response {
         let start = Instant::now();
         let is_stream = typed_req.is_stream();
-        let text = typed_req.extract_text_for_routing();
         let model = model_id.unwrap_or(UNKNOWN_MODEL_ID);
         let endpoint = route_to_endpoint(route);
 
         let policy = match model_id {
             Some(model) => self.policy_registry.get_policy_or_default(model),
             None => self.policy_registry.get_default_policy(),
+        };
+        // The text of a request that carries `input_ids` is as large as its body, and it is kept
+        // for as long as the request is: build it only for a policy that reads it.
+        let text = if policy.needs_request_text() {
+            typed_req.extract_text_for_routing()
+        } else {
+            String::new()
         };
         if let Some(response) = header_utils::missing_routing_key_response(
             &[policy.name()],
