@@ -294,6 +294,12 @@ struct CliArgs {
     #[arg(long, default_value_t = 180, help_heading = "Request Handling")]
     shutdown_grace_period_secs: u64,
 
+    /// Backlog the router listens with, which the kernel caps at net.core.somaxconn. Unless this
+    /// is given the backlog is the HTTP server library's (128), which the connections of a few
+    /// thousand clients arriving together overflow
+    #[arg(long, help_heading = "Request Handling")]
+    listen_backlog: Option<u32>,
+
     /// Maximum payload size in bytes
     #[arg(long, default_value_t = 536870912, help_heading = "Request Handling")]
     max_payload_size: usize,
@@ -1163,6 +1169,7 @@ impl CliArgs {
                 Some(self.request_id_headers.clone())
             },
             shutdown_grace_period_secs: self.shutdown_grace_period_secs,
+            listen_backlog: self.listen_backlog,
             control_plane_auth,
             mesh_server_config,
         }
@@ -1260,4 +1267,25 @@ Provide --worker-urls or PD flags as usual.",
         shutdown_otel();
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn server_config(args: &[&str]) -> ServerConfig {
+        let cli = Cli::try_parse_from(["sglang-router"].iter().chain(args)).unwrap();
+        let router_config = cli.router_args.to_router_config(vec![]).unwrap();
+        cli.router_args.to_server_config(router_config)
+    }
+
+    #[test]
+    fn test_listen_backlog_is_unset_unless_given() {
+        assert_eq!(server_config(&[]).listen_backlog, None);
+        assert_eq!(
+            server_config(&["--listen-backlog", "4096"]).listen_backlog,
+            Some(4096)
+        );
+        assert!(Cli::try_parse_from(["sglang-router", "--listen-backlog", "-1"]).is_err());
+    }
 }

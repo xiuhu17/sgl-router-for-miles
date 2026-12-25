@@ -599,6 +599,23 @@ class TestParseRouterArgs:
         with pytest.raises(SystemExit):
             parse_router_args(["--admission-priority", "routing-key"])
 
+    def test_parse_listen_backlog(self):
+        """Test parsing the listen backlog argument."""
+        # Left to the HTTP server library unless given
+        assert parse_router_args([]).listen_backlog is None
+
+        assert parse_router_args(["--listen-backlog", "4096"]).listen_backlog == 4096
+
+        # Under the prefix the router's arguments get when a server is launched with a router
+        import argparse
+
+        parser = argparse.ArgumentParser()
+        RouterArgs.add_cli_args(parser, use_router_prefix=True, exclude_host_port=True)
+        args = parser.parse_args(["--router-listen-backlog", "4096"])
+        assert (
+            RouterArgs.from_cli_args(args, use_router_prefix=True).listen_backlog == 4096
+        )
+
     def test_parse_health_check_args(self):
         """Test parsing health check arguments."""
         args = [

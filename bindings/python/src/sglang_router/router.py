@@ -195,6 +195,7 @@ class Router:
         admission_queue_size: Most requests that wait in one worker's admission queue; a request beyond gets a 429. Default: 131072
         admission_queue_timeout_secs: Longest time (in seconds) a request waits in an admission queue before it gets a 408. Default: 3600
         admission_priority: Which requests leave an admission queue first: 'none' (arrival order) or 'body' (a request whose body names a priority above 0 leaves ahead of the others). Default: 'none'
+        listen_backlog: Backlog the router listens with, which the kernel caps at net.core.somaxconn. Default: None (the HTTP server library's backlog, 128)
         cors_allowed_origins: List of allowed origins for CORS. Empty list allows all origins. Default: []
         health_failure_threshold: Number of consecutive health check failures before marking worker unhealthy. Default: 3
         health_success_threshold: Number of consecutive health check successes before marking worker healthy. Default: 2

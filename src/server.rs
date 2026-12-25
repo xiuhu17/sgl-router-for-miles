@@ -528,6 +528,9 @@ pub struct ServerConfig {
     pub request_timeout_secs: u64,
     pub request_id_headers: Option<Vec<String>>,
     pub shutdown_grace_period_secs: u64,
+    /// Backlog to listen with, which the kernel caps at `net.core.somaxconn`. `None` leaves the
+    /// listening socket to `axum_server::bind`, whose backlog is not ours to choose.
+    pub listen_backlog: Option<u32>,
     /// Control plane authentication configuration
     pub control_plane_auth: Option<crate::auth::ControlPlaneAuthConfig>,
     pub mesh_server_config: Option<MeshServerConfig>,
@@ -1077,13 +1080,23 @@ pub async fn startup(config: ServerConfig) -> Result<(), Box<dyn std::error::Err
             .await
             .map_err(|e| format!("Failed to create TLS config: {}", e))?;
 
-        axum_server::tls_rustls::from_tcp_rustls(bind_listener(addr)?, tls_config)?
+        let server = match config.listen_backlog {
+            Some(backlog) => {
+                axum_server::tls_rustls::from_tcp_rustls(bind_listener(addr, backlog)?, tls_config)?
+            }
+            None => axum_server::bind_rustls(addr, tls_config),
+        };
+        server
             .handle(handle)
             .serve(app.into_make_service())
             .await
             .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
     } else {
-        axum_server::from_tcp(bind_listener(addr)?)?
+        let server = match config.listen_backlog {
+            Some(backlog) => axum_server::from_tcp(bind_listener(addr, backlog)?)?,
+            None => axum_server::bind(addr),
+        };
+        server
             .handle(handle)
             .serve(app.into_make_service())
             .await
@@ -1096,14 +1109,15 @@ pub async fn startup(config: ServerConfig) -> Result<(), Box<dyn std::error::Err
     Ok(())
 }
 
-/// The listen backlog asked of the kernel, which caps it at `net.core.somaxconn`.
-const LISTEN_BACKLOG: u32 = 65_535;
-
-/// Binds the address the router serves on.
+/// Binds the address the router serves on and listens with `backlog`, which the kernel caps at
+/// `net.core.somaxconn`.
 ///
 /// `axum_server::bind` listens with a backlog of 128: the connections of a few thousand clients
 /// arriving together overflow it, and the kernel drops what does not fit.
-fn bind_listener(addr: std::net::SocketAddr) -> std::io::Result<std::net::TcpListener> {
+fn bind_listener(
+    addr: std::net::SocketAddr,
+    backlog: u32,
+) -> std::io::Result<std::net::TcpListener> {
     let socket = if addr.is_ipv4() {
         tokio::net::TcpSocket::new_v4()?
     } else {
@@ -1111,7 +1125,7 @@ fn bind_listener(addr: std::net::SocketAddr) -> std::io::Result<std::net::TcpLis
     };
     socket.set_reuseaddr(true)?;
     socket.bind(addr)?;
-    socket.listen(LISTEN_BACKLOG)?.into_std()
+    socket.listen(backlog)?.into_std()
 }
 
 async fn shutdown_signal() {

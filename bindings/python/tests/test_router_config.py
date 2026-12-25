@@ -226,6 +226,16 @@ class TestRouterConfigValidation:
         # Building the router starts nothing; an argument the Rust side does not know raises a TypeError here.
         Router.from_args(args)
 
+    def test_listen_backlog_reaches_the_rust_router(self):
+        """The Rust router takes the listen backlog under this name, and takes its absence."""
+        from sglang_router.router import Router
+
+        assert RouterArgs(worker_urls=["http://worker1:8000"]).listen_backlog is None
+        Router.from_args(RouterArgs(worker_urls=["http://worker1:8000"]))
+        Router.from_args(
+            RouterArgs(worker_urls=["http://worker1:8000"], listen_backlog=4096)
+        )
+
     def test_service_discovery_config_validation(self):
         """Test service discovery configuration validation."""
         # Valid service discovery config

@@ -66,6 +66,8 @@ class RouterArgs:
     request_timeout_secs: int = 1800
     # Grace period in seconds to wait for in-flight requests during shutdown
     shutdown_grace_period_secs: int = 180
+    # Backlog the router listens with (the kernel caps it at net.core.somaxconn); None keeps the HTTP server library's (128)
+    listen_backlog: Optional[int] = None
     # Max concurrent requests for rate limiting (-1 to disable)
     max_concurrent_requests: int = -1
     # Queue size for pending requests when max concurrent limit reached
@@ -510,6 +512,12 @@ class RouterArgs:
             type=int,
             default=RouterArgs.shutdown_grace_period_secs,
             help="Grace period in seconds to wait for in-flight requests during shutdown",
+        )
+        request_group.add_argument(
+            f"--{prefix}listen-backlog",
+            type=int,
+            default=RouterArgs.listen_backlog,
+            help="Backlog the router listens with, which the kernel caps at net.core.somaxconn. Unless this is given the backlog is the HTTP server library's (128), which the connections of a few thousand clients arriving together overflow",
         )
         request_group.add_argument(
             f"--{prefix}cors-allowed-origins",

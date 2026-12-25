@@ -16,6 +16,12 @@ is what that many waiting requests cost.
 
 ``--max-inflight 0`` starts the router without per-worker admission, to compare.
 
+The router is started with ``--listen-backlog 65535``, which the kernel caps at
+``net.core.somaxconn`` (in ``summary.json``). The sessions connect a few thousand at a time, and
+the backlog of 128 the router listens with otherwise drops part of them: every number of a level
+above a few hundred sessions depends on this option. ``--listen-backlog 0`` starts the router
+without it, to compare.
+
 The run ends early, and says so in ``summary.json``, when the machine's available memory falls
 below ``--mem-floor-gib``.
 
@@ -172,6 +178,8 @@ class Run:
             command += ["--max-inflight-requests-per-worker", str(args.max_inflight)]
             command += ["--admission-queue-size", str(args.queue_size), "--admission-priority", args.priority]
             command += ["--admission-queue-timeout-secs", str(args.queue_timeout_secs)]
+        if args.listen_backlog:
+            command += ["--listen-backlog", str(args.listen_backlog)]
         command += args.router_args + ["--worker-urls"] + self.worker_urls
         self.router_command = command
         self.router = self.spawn(command, "router.log")
@@ -378,6 +386,7 @@ def main():
     parser.add_argument("--queue-size", type=int, default=131072)
     parser.add_argument("--queue-timeout-secs", type=int, default=3600)
     parser.add_argument("--priority", choices=("none", "body"), default="body")
+    parser.add_argument("--listen-backlog", type=int, default=65535, help="of the router; 0 for the router's own")
     parser.add_argument("--turns", type=int, default=3)
     parser.add_argument("--body-tokens", type=int, default=0)
     parser.add_argument("--think-ms", type=float, default=0.0, help="a session's pause between two turns")
