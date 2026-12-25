@@ -756,6 +756,10 @@ impl GenerationRequest for ChatCompletionRequest {
         self.stream
     }
 
+    fn priority(&self) -> Option<i32> {
+        self.priority
+    }
+
     fn get_model(&self) -> Option<&str> {
         Some(&self.model)
     }

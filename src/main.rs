@@ -12,7 +12,7 @@ use smg::{
     },
     core::ConnectionMode,
     observability::{
-        metrics::PrometheusConfig,
+        metrics::{admission_duration_buckets, PrometheusConfig},
         otel_trace::{is_otel_enabled, shutdown_otel},
     },
     server::{self, ServerConfig},
@@ -318,6 +318,25 @@ struct CliArgs {
     /// Token bucket refill rate (tokens per second)
     #[arg(long, help_heading = "Rate Limiting")]
     rate_limit_tokens_per_second: Option<i32>,
+
+    // ==================== Per-Worker Admission ====================
+    /// Most requests the router keeps in flight on one worker; the rest wait in that worker's queue
+    /// inside the router. Per-worker admission is off unless this is given
+    #[arg(long, help_heading = "Per-Worker Admission")]
+    max_inflight_requests_per_worker: Option<usize>,
+
+    /// Most requests that wait in one worker's admission queue; a request beyond gets a 429
+    #[arg(long, default_value_t = 131072, help_heading = "Per-Worker Admission")]
+    admission_queue_size: usize,
+
+    /// Longest time in seconds a request waits in an admission queue before it gets a 408
+    #[arg(long, default_value_t = 3600, help_heading = "Per-Worker Admission")]
+    admission_queue_timeout_secs: u64,
+
+    /// Which requests leave an admission queue first: none (arrival order), or body (a request
+    /// whose body names a priority above 0 leaves ahead of the others)
+    #[arg(long, default_value = "none", value_parser = ["none", "body"], help_heading = "Per-Worker Admission")]
+    admission_priority: String,
 
     // ==================== Retry Configuration ====================
     /// Maximum number of retry attempts
@@ -979,6 +998,10 @@ impl CliArgs {
             .max_concurrent_requests(self.max_concurrent_requests)
             .queue_size(self.queue_size)
             .queue_timeout_secs(self.queue_timeout_secs)
+            .max_inflight_requests_per_worker(self.max_inflight_requests_per_worker)
+            .admission_queue_size(self.admission_queue_size)
+            .admission_queue_timeout_secs(self.admission_queue_timeout_secs)
+            .admission_priority(self.admission_priority.parse()?)
             .cors_allowed_origins(self.cors_allowed_origins.clone())
             .retry_config(RetryConfig {
                 max_retries: self.retry_max_retries,
@@ -1073,7 +1096,9 @@ impl CliArgs {
             port: self.prometheus_port,
             host: self.prometheus_host.clone(),
             duration_buckets: if self.prometheus_duration_buckets.is_empty() {
-                None
+                // A request can wait for admission far longer than the default buckets reach.
+                self.max_inflight_requests_per_worker
+                    .map(|_| admission_duration_buckets())
             } else {
                 Some(self.prometheus_duration_buckets.clone())
             },

@@ -1,9 +1,9 @@
 use crate::mcp::McpConfig;
 
 use super::{
-    CircuitBreakerConfig, ConfigError, ConfigResult, DiscoveryConfig, HealthCheckConfig,
-    HistoryBackend, MetricsConfig, OracleConfig, PolicyConfig, PostgresConfig, RedisConfig,
-    RetryConfig, RouterConfig, RoutingMode, TokenizerCacheConfig, TraceConfig,
+    AdmissionPriorityMode, CircuitBreakerConfig, ConfigError, ConfigResult, DiscoveryConfig,
+    HealthCheckConfig, HistoryBackend, MetricsConfig, OracleConfig, PolicyConfig, PostgresConfig,
+    RedisConfig, RetryConfig, RouterConfig, RoutingMode, TokenizerCacheConfig, TraceConfig,
 };
 use crate::core::ConnectionMode;
 
@@ -206,6 +206,26 @@ impl RouterConfigBuilder {
 
     pub fn queue_timeout_secs(mut self, timeout: u64) -> Self {
         self.config.queue_timeout_secs = timeout;
+        self
+    }
+
+    pub fn max_inflight_requests_per_worker(mut self, max: Option<usize>) -> Self {
+        self.config.max_inflight_requests_per_worker = max;
+        self
+    }
+
+    pub fn admission_queue_size(mut self, size: usize) -> Self {
+        self.config.admission_queue_size = size;
+        self
+    }
+
+    pub fn admission_queue_timeout_secs(mut self, timeout: u64) -> Self {
+        self.config.admission_queue_timeout_secs = timeout;
+        self
+    }
+
+    pub fn admission_priority(mut self, mode: AdmissionPriorityMode) -> Self {
+        self.config.admission_priority = mode;
         self
     }
 

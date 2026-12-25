@@ -296,6 +296,10 @@ impl GenerationRequest for GenerateRequest {
         self.stream
     }
 
+    fn priority(&self) -> Option<i32> {
+        self.priority
+    }
+
     fn get_model(&self) -> Option<&str> {
         // Generate requests have an optional model field
         if let Some(s) = &self.model {

@@ -286,6 +286,25 @@ impl ConfigValidator {
             });
         }
 
+        if config.max_inflight_requests_per_worker == Some(0) {
+            return Err(ConfigError::InvalidValue {
+                field: "max_inflight_requests_per_worker".to_string(),
+                value: "0".to_string(),
+                reason: "Must be > 0; leave it unset to disable per-worker admission".to_string(),
+            });
+        }
+
+        if config.max_inflight_requests_per_worker.is_some()
+            && config.admission_queue_size > 0
+            && config.admission_queue_timeout_secs == 0
+        {
+            return Err(ConfigError::InvalidValue {
+                field: "admission_queue_timeout_secs".to_string(),
+                value: config.admission_queue_timeout_secs.to_string(),
+                reason: "Must be > 0 when admission_queue_size > 0".to_string(),
+            });
+        }
+
         if let Some(tokens_per_second) = config.rate_limit_tokens_per_second {
             // Allow 0 for pure concurrency limiting (semaphore behavior)
             if tokens_per_second < 0 {

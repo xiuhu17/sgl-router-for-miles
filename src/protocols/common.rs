@@ -36,6 +36,11 @@ pub trait GenerationRequest: Send + Sync {
 
     /// Extract text content for routing decisions
     fn extract_text_for_routing(&self) -> String;
+
+    /// The `priority` the request names, for the kinds of request that can name one
+    fn priority(&self) -> Option<i32> {
+        None
+    }
 }
 
 // ============================================================================

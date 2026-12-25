@@ -74,6 +74,14 @@ class RouterArgs:
     queue_timeout_secs: int = 60
     # Token bucket refill rate (tokens per second). If not set, defaults to max_concurrent_requests
     rate_limit_tokens_per_second: Optional[int] = None
+    # Per-worker admission: most requests in flight on one worker (None disables per-worker admission)
+    max_inflight_requests_per_worker: Optional[int] = None
+    # Most requests waiting in one worker's admission queue; a request beyond gets a 429
+    admission_queue_size: int = 131072
+    # Longest time (in seconds) a request waits in an admission queue before it gets a 408
+    admission_queue_timeout_secs: int = 3600
+    # Which requests leave an admission queue first: "none" or "body"
+    admission_priority: str = "none"
     # CORS allowed origins
     cors_allowed_origins: List[str] = dataclasses.field(default_factory=list)
     # Retry configuration
@@ -535,6 +543,33 @@ class RouterArgs:
             type=int,
             default=RouterArgs.rate_limit_tokens_per_second,
             help="Token bucket refill rate (tokens per second). If not set, defaults to max_concurrent_requests",
+        )
+
+        # Per-worker admission configuration
+        rate_limit_group.add_argument(
+            f"--{prefix}max-inflight-requests-per-worker",
+            type=int,
+            default=RouterArgs.max_inflight_requests_per_worker,
+            help="Most requests the router keeps in flight on one worker; the rest wait in that worker's queue inside the router. Per-worker admission is off unless this is given",
+        )
+        rate_limit_group.add_argument(
+            f"--{prefix}admission-queue-size",
+            type=int,
+            default=RouterArgs.admission_queue_size,
+            help="Most requests that wait in one worker's admission queue; a request beyond gets a 429",
+        )
+        rate_limit_group.add_argument(
+            f"--{prefix}admission-queue-timeout-secs",
+            type=int,
+            default=RouterArgs.admission_queue_timeout_secs,
+            help="Longest time (in seconds) a request waits in an admission queue before it gets a 408",
+        )
+        rate_limit_group.add_argument(
+            f"--{prefix}admission-priority",
+            type=str,
+            default=RouterArgs.admission_priority,
+            choices=["none", "body"],
+            help="Which requests leave an admission queue first: none (arrival order, default), body (a request whose body names a priority above 0 leaves ahead of the others)",
         )
 
         # Retry configuration

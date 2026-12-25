@@ -282,6 +282,24 @@ pub(crate) fn init_metrics() {
         "Retry backoff duration by attempt number"
     );
 
+    // Layer 3: Worker admission metrics
+    describe_gauge!(
+        "smg_worker_admission_inflight",
+        "Requests holding one of the worker's admission slots"
+    );
+    describe_gauge!(
+        "smg_worker_admission_queued",
+        "Requests waiting in the worker's admission queue by class (continuation/first)"
+    );
+    describe_histogram!(
+        "smg_worker_admission_wait_seconds",
+        "Time an admitted request waited for one of the worker's admission slots by class"
+    );
+    describe_counter!(
+        "smg_worker_admission_rejected_total",
+        "Requests refused by the worker's admission by reason (queue_full/timeout)"
+    );
+
     // Layer 4: Discovery metrics
     describe_counter!(
         "smg_discovery_registrations_total",
@@ -334,16 +352,29 @@ pub(crate) fn init_metrics() {
     crate::mesh::metrics::init_mesh_metrics();
 }
 
+const DEFAULT_DURATION_BUCKETS: [f64; 20] = [
+    0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 15.0, 30.0, 45.0, 60.0,
+    90.0, 120.0, 180.0, 240.0,
+];
+
+/// Buckets for a duration that includes a wait for per-worker admission, which can last hours:
+/// the default ones, then on up to 4 hours.
+pub fn admission_duration_buckets() -> Vec<f64> {
+    let mut buckets = DEFAULT_DURATION_BUCKETS.to_vec();
+    buckets.extend([
+        300.0, 600.0, 900.0, 1800.0, 2700.0, 3600.0, 5400.0, 7200.0, 10800.0, 14400.0,
+    ]);
+    buckets
+}
+
 pub fn start_prometheus(config: PrometheusConfig) {
     init_metrics();
 
     let duration_matcher = Matcher::Suffix(String::from("duration_seconds"));
-    let duration_bucket: Vec<f64> = config.duration_buckets.unwrap_or_else(|| {
-        vec![
-            0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 15.0, 30.0, 45.0,
-            60.0, 90.0, 120.0, 180.0, 240.0,
-        ]
-    });
+    let duration_bucket: Vec<f64> = config
+        .duration_buckets
+        .unwrap_or_else(|| DEFAULT_DURATION_BUCKETS.to_vec());
+    let admission_wait_matcher = Matcher::Full(String::from("smg_worker_admission_wait_seconds"));
 
     let ip_addr: IpAddr = config
         .host
@@ -356,6 +387,8 @@ pub fn start_prometheus(config: PrometheusConfig) {
         .upkeep_timeout(Duration::from_secs(5 * 60))
         .set_buckets_for_metric(duration_matcher, &duration_bucket)
         .expect("failed to set duration bucket")
+        .set_buckets_for_metric(admission_wait_matcher, &admission_duration_buckets())
+        .expect("failed to set admission wait bucket")
         .install()
         .expect("failed to install Prometheus metrics exporter");
 }
@@ -1016,6 +1049,53 @@ impl Metrics {
             "smg_worker_retries_exhausted_total",
             "worker_type" => worker_type,
             "endpoint" => endpoint
+        )
+        .increment(1);
+    }
+
+    // ========================================================================
+    // Layer 3: Worker admission metrics
+    // ========================================================================
+
+    /// Set the requests holding one of the worker's admission slots
+    pub fn set_worker_admission_inflight(worker: &str, count: usize) {
+        let worker_interned = intern_string(worker);
+        gauge!(
+            "smg_worker_admission_inflight",
+            "worker" => worker_interned
+        )
+        .set(count as f64);
+    }
+
+    /// Set the requests waiting in one class of the worker's admission queue
+    pub fn set_worker_admission_queued(worker: &str, class: &'static str, count: usize) {
+        let worker_interned = intern_string(worker);
+        gauge!(
+            "smg_worker_admission_queued",
+            "worker" => worker_interned,
+            "class" => class
+        )
+        .set(count as f64);
+    }
+
+    /// Record how long an admitted request waited for one of the worker's admission slots
+    pub fn record_worker_admission_wait(worker: &str, class: &'static str, duration: Duration) {
+        let worker_interned = intern_string(worker);
+        histogram!(
+            "smg_worker_admission_wait_seconds",
+            "worker" => worker_interned,
+            "class" => class
+        )
+        .record(duration.as_secs_f64());
+    }
+
+    /// Record a request refused by the worker's admission
+    pub fn record_worker_admission_rejected(worker: &str, reason: &'static str) {
+        let worker_interned = intern_string(worker);
+        counter!(
+            "smg_worker_admission_rejected_total",
+            "worker" => worker_interned,
+            "reason" => reason
         )
         .increment(1);
     }

@@ -16,8 +16,9 @@ use crate::{
     app_context::AppContext,
     config::types::RetryConfig,
     core::{
-        is_retryable_status, worker::set_routed_dp_rank, AttachedBody, ConnectionMode,
-        RetryExecutor, Worker, WorkerLoadGuard, WorkerRegistry, WorkerType, UNKNOWN_MODEL_ID,
+        is_retryable_status, worker::set_routed_dp_rank, AdmissionController, AdmissionRejection,
+        AttachedBody, ConnectionMode, RetryExecutor, Worker, WorkerLoadGuard, WorkerRegistry,
+        WorkerType, UNKNOWN_MODEL_ID,
     },
     observability::{
         events::{self, Event},
@@ -51,6 +52,8 @@ pub struct Router {
     enable_igw: bool,
     allow_requests_without_routing_key: bool,
     retry_config: RetryConfig,
+    /// Per-worker admission, when the config asks for it
+    admission: Option<Arc<AdmissionController>>,
 }
 
 impl std::fmt::Debug for Router {
@@ -66,6 +69,7 @@ impl std::fmt::Debug for Router {
                 &self.allow_requests_without_routing_key,
             )
             .field("retry_config", &self.retry_config)
+            .field("admission", &self.admission)
             .finish()
     }
 }
@@ -83,6 +87,7 @@ impl Router {
                 .router_config
                 .allow_requests_without_routing_key,
             retry_config: ctx.router_config.effective_retry_config(),
+            admission: AdmissionController::from_config(&ctx.router_config),
         })
     }
 
@@ -250,8 +255,10 @@ impl Router {
 
                 res
             },
-            // should_retry predicate
-            |res, _attempt| is_retryable_status(res.status()),
+            // should_retry predicate: a request its worker's admission refused is not sent again
+            |res, _attempt| {
+                is_retryable_status(res.status()) && !AdmissionRejection::is_rejection(res)
+            },
             // on_backoff hook
             |delay, attempt| {
                 // Layer 3 worker metrics
@@ -320,13 +327,27 @@ impl Router {
             .contains(&policy.name())
             .then(|| WorkerLoadGuard::new(worker.clone(), headers));
 
+        // Wait for one of the worker's slots. The load guard above already counts this request,
+        // so the worker's load is its requests in flight and waiting, which is what a policy
+        // should balance.
+        let admission_permit = match &self.admission {
+            Some(admission) => {
+                let class = admission.classify(typed_req.priority());
+                match admission.acquire(worker.url(), class).await {
+                    Ok(permit) => Some(permit),
+                    Err(rejection) => return rejection.into_response(),
+                }
+            }
+            None => None,
+        };
+
         // Note: Using borrowed reference avoids heap allocation
         events::RequestSentEvent { url: worker.url() }.emit();
         let mut headers_with_trace = headers.cloned().unwrap_or_default();
         inject_trace_context_http(&mut headers_with_trace);
         let headers = Some(&headers_with_trace);
 
-        let response = self
+        let mut response = self
             .send_typed_request(
                 headers,
                 typed_req,
@@ -336,6 +357,16 @@ impl Router {
                 load_guard,
             )
             .await;
+
+        // The worker's slot is held until the worker is done with the request. A non-streaming
+        // response was read in full by `send_typed_request`, and a failed one of either kind is
+        // not being generated, so the slot is freed here, before any retry backoff. A streaming
+        // response that started is still being forwarded, so its body keeps the slot.
+        if let Some(permit) = admission_permit {
+            if is_stream && response.status().is_success() {
+                response = AttachedBody::wrap_response(response, permit);
+            }
+        }
 
         events::RequestReceivedEvent {}.emit();
 
@@ -884,6 +915,7 @@ mod tests {
             dp_aware: false,
             client: Client::new(),
             retry_config: RetryConfig::default(),
+            admission: None,
             enable_igw: false,
             allow_requests_without_routing_key: false,
         }

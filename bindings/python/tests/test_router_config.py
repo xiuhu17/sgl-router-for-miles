@@ -207,6 +207,25 @@ class TestRouterConfigValidation:
         assert args.queue_timeout_secs == 60
         assert args.rate_limit_tokens_per_second == 100
 
+    def test_admission_config_reaches_the_rust_router(self):
+        """The Rust router takes the per-worker admission arguments under these names."""
+        from sglang_router.router import Router
+
+        args = RouterArgs(
+            worker_urls=["http://worker1:8000"],
+            max_inflight_requests_per_worker=2048,
+            admission_queue_size=65536,
+            admission_queue_timeout_secs=7200,
+            admission_priority="body",
+        )
+        assert args.max_inflight_requests_per_worker == 2048
+        assert args.admission_queue_size == 65536
+        assert args.admission_queue_timeout_secs == 7200
+        assert args.admission_priority == "body"
+
+        # Building the router starts nothing; an argument the Rust side does not know raises a TypeError here.
+        Router.from_args(args)
+
     def test_service_discovery_config_validation(self):
         """Test service discovery configuration validation."""
         # Valid service discovery config

@@ -567,6 +567,38 @@ class TestParseRouterArgs:
         assert router_args.queue_timeout_secs == 120
         assert router_args.rate_limit_tokens_per_second == 100
 
+    def test_parse_admission_args(self):
+        """Test parsing per-worker admission arguments."""
+        # Off unless a limit is given
+        router_args = parse_router_args([])
+
+        assert router_args.max_inflight_requests_per_worker is None
+        assert router_args.admission_queue_size == 131072
+        assert router_args.admission_queue_timeout_secs == 3600
+        assert router_args.admission_priority == "none"
+
+        args = [
+            "--max-inflight-requests-per-worker",
+            "2048",
+            "--admission-queue-size",
+            "65536",
+            "--admission-queue-timeout-secs",
+            "7200",
+            "--admission-priority",
+            "body",
+        ]
+
+        router_args = parse_router_args(args)
+
+        assert router_args.max_inflight_requests_per_worker == 2048
+        assert router_args.admission_queue_size == 65536
+        assert router_args.admission_queue_timeout_secs == 7200
+        assert router_args.admission_priority == "body"
+
+        # Only "none" and "body" name a priority mode
+        with pytest.raises(SystemExit):
+            parse_router_args(["--admission-priority", "routing-key"])
+
     def test_parse_health_check_args(self):
         """Test parsing health check arguments."""
         args = [

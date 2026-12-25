@@ -398,6 +398,10 @@ struct Router {
     queue_size: usize,
     queue_timeout_secs: u64,
     rate_limit_tokens_per_second: Option<i32>,
+    max_inflight_requests_per_worker: Option<usize>,
+    admission_queue_size: usize,
+    admission_queue_timeout_secs: u64,
+    admission_priority: String,
     connection_mode: core::ConnectionMode,
     model_path: Option<String>,
     tokenizer_path: Option<String>,
@@ -574,6 +578,10 @@ impl Router {
             .max_concurrent_requests(self.max_concurrent_requests)
             .queue_size(self.queue_size)
             .queue_timeout_secs(self.queue_timeout_secs)
+            .max_inflight_requests_per_worker(self.max_inflight_requests_per_worker)
+            .admission_queue_size(self.admission_queue_size)
+            .admission_queue_timeout_secs(self.admission_queue_timeout_secs)
+            .admission_priority(self.admission_priority.parse()?)
             .cors_allowed_origins(self.cors_allowed_origins.clone())
             .retry_config(config::RetryConfig {
                 max_retries: self.retry_max_retries,
@@ -704,6 +712,10 @@ impl Router {
         queue_size = 100,
         queue_timeout_secs = 60,
         rate_limit_tokens_per_second = None,
+        max_inflight_requests_per_worker = None,
+        admission_queue_size = 131072,
+        admission_queue_timeout_secs = 3600,
+        admission_priority = String::from("none"),
         model_path = None,
         tokenizer_path = None,
         chat_template = None,
@@ -792,6 +804,10 @@ impl Router {
         queue_size: usize,
         queue_timeout_secs: u64,
         rate_limit_tokens_per_second: Option<i32>,
+        max_inflight_requests_per_worker: Option<usize>,
+        admission_queue_size: usize,
+        admission_queue_timeout_secs: u64,
+        admission_priority: String,
         model_path: Option<String>,
         tokenizer_path: Option<String>,
         chat_template: Option<String>,
@@ -893,6 +909,10 @@ impl Router {
             queue_size,
             queue_timeout_secs,
             rate_limit_tokens_per_second,
+            max_inflight_requests_per_worker,
+            admission_queue_size,
+            admission_queue_timeout_secs,
+            admission_priority,
             connection_mode,
             model_path,
             tokenizer_path,
@@ -958,7 +978,11 @@ impl Router {
                 .prometheus_host
                 .clone()
                 .unwrap_or_else(|| "127.0.0.1".to_string()),
-            duration_buckets: self.prometheus_duration_buckets.clone(),
+            // A request can wait for admission far longer than the default buckets reach.
+            duration_buckets: self.prometheus_duration_buckets.clone().or_else(|| {
+                self.max_inflight_requests_per_worker
+                    .map(|_| observability::metrics::admission_duration_buckets())
+            }),
         });
 
         let runtime = tokio::runtime::Runtime::new()

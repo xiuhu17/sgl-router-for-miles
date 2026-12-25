@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-use super::ConfigResult;
+use super::{ConfigError, ConfigResult};
 use crate::core::ConnectionMode;
 
 /// Main router configuration
@@ -33,6 +33,19 @@ pub struct RouterConfig {
     pub queue_timeout_secs: u64,
     /// If not set, defaults to max_concurrent_requests
     pub rate_limit_tokens_per_second: Option<i32>,
+    /// Per-worker admission: the most requests the router keeps in flight on one worker, the rest
+    /// waiting in that worker's queue inside the router. Unset disables per-worker admission.
+    #[serde(default)]
+    pub max_inflight_requests_per_worker: Option<usize>,
+    /// The most requests that wait in one worker's admission queue; a request beyond gets a 429
+    #[serde(default = "default_admission_queue_size")]
+    pub admission_queue_size: usize,
+    /// The longest a request waits in an admission queue before it gets a 408
+    #[serde(default = "default_admission_queue_timeout_secs")]
+    pub admission_queue_timeout_secs: u64,
+    /// Which requests leave an admission queue ahead of the others
+    #[serde(default)]
+    pub admission_priority: AdmissionPriorityMode,
     pub cors_allowed_origins: Vec<String>,
     pub retry: RetryConfig,
     pub circuit_breaker: CircuitBreakerConfig,
@@ -371,6 +384,42 @@ impl RoutingMode {
     }
 }
 
+/// Which requests leave a worker's admission queue ahead of the others
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AdmissionPriorityMode {
+    /// None: every request leaves in the order it arrived (default)
+    #[default]
+    None,
+    /// A request whose body names a `priority` above 0 is a later turn of a session, and leaves
+    /// ahead of the requests that name none or one of 0 or less
+    Body,
+}
+
+impl std::str::FromStr for AdmissionPriorityMode {
+    type Err = ConfigError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "none" => Ok(Self::None),
+            "body" => Ok(Self::Body),
+            other => Err(ConfigError::InvalidValue {
+                field: "admission_priority".to_string(),
+                value: other.to_string(),
+                reason: "Must be 'none' or 'body'".to_string(),
+            }),
+        }
+    }
+}
+
+fn default_admission_queue_size() -> usize {
+    131_072
+}
+
+fn default_admission_queue_timeout_secs() -> u64 {
+    3600
+}
+
 /// Assignment mode for manual policy when encountering a new routing key
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -661,6 +710,10 @@ impl Default for RouterConfig {
             queue_size: 100,
             queue_timeout_secs: 60,
             rate_limit_tokens_per_second: None,
+            max_inflight_requests_per_worker: None,
+            admission_queue_size: default_admission_queue_size(),
+            admission_queue_timeout_secs: default_admission_queue_timeout_secs(),
+            admission_priority: AdmissionPriorityMode::default(),
             cors_allowed_origins: vec![],
             retry: RetryConfig::default(),
             circuit_breaker: CircuitBreakerConfig::default(),
