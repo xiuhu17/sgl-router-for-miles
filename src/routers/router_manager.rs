@@ -90,6 +90,16 @@ impl RouterManager {
 
         if config.router_config.enable_igw {
             info!("Initializing RouterManager in multi-router mode (IGW)");
+            if config
+                .router_config
+                .max_inflight_requests_per_worker
+                .is_some()
+            {
+                warn!(
+                    "max_inflight_requests_per_worker is only applied by the HTTP Regular router; \
+                     the gRPC, PD and OpenAI routers of multi-router mode send requests unlimited"
+                );
+            }
 
             match RouterFactory::create_regular_router(app_context).await {
                 Ok(http_regular) => {

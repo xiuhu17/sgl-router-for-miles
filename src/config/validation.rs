@@ -560,6 +560,17 @@ impl ConfigValidator {
 
         Self::validate_mtls(config)?;
 
+        // Only the regular HTTP router takes a worker's slot before it sends a request. Any other
+        // router would start with the limit set and never apply it.
+        if config.max_inflight_requests_per_worker.is_some()
+            && !(matches!(config.connection_mode, crate::core::ConnectionMode::Http)
+                && matches!(config.mode, RoutingMode::Regular { .. }))
+        {
+            return Err(ConfigError::IncompatibleConfig {
+                reason: "max_inflight_requests_per_worker is only applied by the regular HTTP router: it needs HTTP connection mode and regular routing mode".to_string(),
+            });
+        }
+
         let has_service_discovery = config.discovery.as_ref().is_some_and(|d| d.enabled);
 
         if !has_service_discovery {
@@ -983,6 +994,59 @@ mod tests {
 
         // Should pass validation even with empty URLs
         assert!(ConfigValidator::validate(&config).is_ok());
+    }
+
+    #[test]
+    fn test_validate_admission_needs_the_regular_http_router() {
+        let regular = |url: &str| RoutingMode::Regular {
+            worker_urls: vec![url.to_string()],
+        };
+        let prefill_decode = || RoutingMode::PrefillDecode {
+            prefill_urls: vec![("http://prefill:8000".to_string(), Some(8081))],
+            decode_urls: vec!["http://decode:8000".to_string()],
+            prefill_policy: None,
+            decode_policy: None,
+        };
+        let openai = RoutingMode::OpenAI {
+            worker_urls: vec!["https://api.openai.com".to_string()],
+        };
+        let grpc = || ConnectionMode::Grpc { port: None };
+
+        let mut config = RouterConfig::new(regular("http://worker:8000"), PolicyConfig::Random);
+        config.max_inflight_requests_per_worker = Some(8);
+        assert!(ConfigValidator::validate(&config).is_ok());
+
+        for (mode, connection_mode) in [
+            (regular("grpc://worker:50051"), grpc()),
+            (prefill_decode(), ConnectionMode::Http),
+            (prefill_decode(), grpc()),
+            (openai, ConnectionMode::Http),
+        ] {
+            let mut config = RouterConfig::new(mode, PolicyConfig::Random);
+            config.connection_mode = connection_mode;
+            config.model_path = Some("meta-llama/Llama-3-8B".to_string());
+            let described = format!("{:?} over {:?}", config.mode, config.connection_mode);
+
+            // Valid without the limit, so the limit is what the error below is about
+            assert!(ConfigValidator::validate(&config).is_ok(), "{described}");
+
+            config.max_inflight_requests_per_worker = Some(8);
+            let error = ConfigValidator::validate(&config).unwrap_err();
+            assert!(
+                matches!(error, ConfigError::IncompatibleConfig { .. }),
+                "{described}: {error}"
+            );
+            assert!(
+                error
+                    .to_string()
+                    .contains("max_inflight_requests_per_worker"),
+                "{described}: {error}"
+            );
+
+            // Multi-router mode has a regular HTTP router among its routers
+            config.enable_igw = true;
+            assert!(ConfigValidator::validate(&config).is_ok(), "{described}");
+        }
     }
 
     #[test]
