@@ -690,6 +690,42 @@ mod tests {
             .unwrap();
     }
 
+    /// Queue a request whose wait is over but which is not out of the queue yet: nothing receives
+    /// from its sender.
+    fn queue_a_request_that_stopped_waiting(
+        admission: &AdmissionController,
+        class: AdmissionClass,
+    ) {
+        let gate = admission.gate(WORKER);
+        let mut state = gate.state.lock();
+        let seq = state.next_seq;
+        state.next_seq += 1;
+        let (sender, _) = oneshot::channel();
+        state.queues[class.index()].insert(seq, sender);
+    }
+
+    #[tokio::test]
+    async fn a_slot_offered_to_a_request_that_stopped_waiting_is_passed_on_or_freed() {
+        let admission = controller(1, 10, 60);
+        let holder = admission
+            .acquire(WORKER, AdmissionClass::First)
+            .await
+            .unwrap();
+        queue_a_request_that_stopped_waiting(&admission, AdmissionClass::Continuation);
+        let waiting = queue(&admission, AdmissionClass::First).await;
+        assert_eq!(admission.snapshot(WORKER), snapshot(1, 1, 1));
+
+        // The request behind it gets the slot.
+        drop(holder);
+        assert_eq!(admission.snapshot(WORKER), snapshot(1, 0, 0));
+        let permit = waiting.await.unwrap().unwrap();
+
+        // With nobody behind it, the slot is free.
+        queue_a_request_that_stopped_waiting(&admission, AdmissionClass::First);
+        drop(permit);
+        assert_eq!(admission.snapshot(WORKER), snapshot(0, 0, 0));
+    }
+
     /// The value of the series of `rendered` that starts with `series`.
     fn metric(rendered: &str, series: &str) -> f64 {
         let line = rendered
